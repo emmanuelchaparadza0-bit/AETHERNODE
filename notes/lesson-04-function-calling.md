@@ -1,28 +1,31 @@
-# Lesson 4 — Function Calling and Tool Binding
+# Lesson 4 — Give the LLM Access to Tools
 
-Source: user-provided MongoDB University video transcript.
+Sources: user-provided lesson transcript and official code summary:
+https://github.com/mongodb-university/curriculum/blob/main/AI-Agents-with-MongoDB/01-Building-AI-Agents-with-MongoDB/lessons/04-give-the-llm-access-to-tools/L4.py
 
-## Main idea
-Function calling lets an LLM produce structured tool requests: a tool/function name and formatted arguments. The model chooses a tool based on the user's question. Tool-call formats and capabilities can vary by model provider.
+## 80/20 concepts
+- **Function calling**: LLM produces a structured tool name and arguments; tool execution is a separate step.
+- **ChatPromptTemplate**: defines instructions for the model.
+- **MessagesPlaceholder(variable_name="messages")**: inserts a list of conversation messages into the prompt.
+- **prompt.partial(tool_names=...)**: pre-fills a variable with comma-separated tool names.
+- **llm.bind_tools(tools)**: provides tool schemas to the model.
+- **prompt | bind_tools**: composes prompt formatting and model invocation.
+- **.invoke({"messages": [...]})**: asks the chain for a response; **.tool_calls** exposes proposed calls.
 
-## LangChain workflow
-1. Initialize GPT-4o with `temperature=0`.
-2. Define a prompt that describes how and when to use tools.
-3. Include a `{tool_names}` placeholder.
-4. Extract tool names, join them with commas, and fill the placeholder using `prompt.partial(tool_names=...)`.
-5. Bind the two MongoDB tools with `llm.bind_tools(tools)`.
-6. Compose `prompt | llm_with_tools`.
-7. Call `chain.invoke(...)` and inspect the response's `tool_calls` field.
+## Tools
+1. `get_information_for_question_answering` — broad questions; uses vector search over chunked docs.
+2. `get_page_content_for_summarization` — named-page summaries; retrieves full page content.
 
-## Test prompts
-- `What are some best practices for data backups in MongoDB?` should select `get_information_for_question_answering`.
-- `Give me a summary of the page titled Create a MongoDB Deployment` should select `get_page_content_for_summarization`.
+## Prompt behavior
+- Answer MongoDB documentation questions or summarize named technical documentation pages.
+- Avoid rerunning tools unnecessarily.
+- Say `I DON'T KNOW` when tool information is insufficient.
 
-## Critical distinction
-The lesson demonstrates **tool selection and argument formatting**, not the full execution of a tool call or final response generation. Test calls are removed after demonstration.
+## Sample test queries
+- "What are some best practices for data backups in MongoDB?" → question-answering tool.
+- "Give me a summary of the page titled Create a MongoDB Deployment" → summarization tool.
 
-## Practical caveat
-`temperature=0` tends to improve consistency but does not guarantee perfectly deterministic output. Model access and API usage may incur costs.
+## Corrections and caveats
+The supplied code summary shows the system instructions as a single-element tuple in `ChatPromptTemplate.from_messages`; use `("system", "...")` instead. Because the template declares `messages`, invoke it using a dictionary containing a list of messages, not a bare list of strings. Our `agent_prompt.py` applies both fixes.
 
-## Workspace
-`agent_prompt.py` implements a prompt/tool-selection chain based on the transcript; the exact official prompt text was not included in the supplied transcript.
+`temperature=0` increases consistency but does not guarantee deterministic output. The code does not yet execute tool calls or produce final grounded answers; that comes in the agent orchestration step. Running GPT-4o requests may incur API charges.
