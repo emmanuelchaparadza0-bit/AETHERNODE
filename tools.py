@@ -1,10 +1,9 @@
-"""MongoDB University AI agent tools (Lesson 3).
+"""Lesson 3: tools for the MongoDB documentation AI agent.
 
-Requires MongoDB collections populated with the course documentation,
-a matching Atlas vector search index, and VoyageAI credentials.
+Requires populated MongoDB collections and a matching Atlas vector index.
 """
 
-import os
+from typing import List
 
 import voyageai
 from langchain_core.tools import tool
@@ -12,55 +11,61 @@ from pymongo import MongoClient
 
 import key_param
 
-DB_NAME = "ai_agents"
-VECTOR_INDEX_NAME = os.getenv("VECTOR_INDEX_NAME", "vector_index")
 
-
-def generate_embedding(text: str) -> list[float]:
-    """Embed a question using the same model as the indexed documentation."""
-    client = voyageai.Client(api_key=os.getenv("VOYAGE_API_KEY"))
-    response = client.embed([text], model="voyage-3-lite", input_type="query")
-    return response.embeddings[0]
+def generate_embedding(text: str) -> List[float]:
+    """Generate a VoyageAI query embedding."""
+    embedding_model = voyageai.Client(api_key=key_param.voyage_api_key)
+    return embedding_model.embed(
+        [text], model="voyage-3-lite", input_type="query"
+    ).embeddings[0]
 
 
 @tool
-def get_information_for_question_answering(query: str) -> str:
-    """Find relevant MongoDB documentation snippets for answering a question."""
-    query_vector = generate_embedding(query)
+def get_information_for_question_answering(user_query: str) -> str:
+    """Retrieve relevant MongoDB documentation chunks using vector search."""
+    query_embedding = generate_embedding(user_query)
     client = MongoClient(key_param.mongodb_uri)
     try:
-        collection = client[DB_NAME]["chunked_docs"]
+        vs_collection = client["ai_agents"]["chunked_docs"]
         pipeline = [
             {
                 "$vectorSearch": {
-                    "index": VECTOR_INDEX_NAME,
+                    "index": "vector_index",
                     "path": "embedding",
-                    "queryVector": query_vector,
-                    "numCandidates": 100,
+                    "queryVector": query_embedding,
+                    "numCandidates": 150,
                     "limit": 5,
                 }
             },
-            {"$project": {"_id": 0, "body": 1}},
+            {
+                "$project": {
+                    "_id": 0,
+                    "body": 1,
+                    "score": {"$meta": "vectorSearchScore"},
+                }
+            },
         ]
-        documents = collection.aggregate(pipeline)
-        context = "\n".join(doc.get("body", "") for doc in documents)
-        return context or "No relevant documentation found."
+        results = vs_collection.aggregate(pipeline)
+        return "\n\n".join(doc.get("body", "") for doc in results)
     finally:
         client.close()
 
 
 @tool
-def get_page_content_for_summarization(title: str) -> str:
-    """Retrieve the complete MongoDB documentation page with an exact title."""
+def get_page_content_for_summarization(user_query: str) -> str:
+    """Retrieve a complete documentation page by its exact title."""
     client = MongoClient(key_param.mongodb_uri)
     try:
-        collection = client[DB_NAME]["full_docs"]
-        document = collection.find_one({"title": title}, {"_id": 0, "body": 1})
-        if not document:
-            return f"No documentation page found with exact title: {title}"
-        return document.get("body", "")
+        full_collection = client["ai_agents"]["full_docs"]
+        document = full_collection.find_one(
+            {"title": user_query}, {"_id": 0, "body": 1}
+        )
+        return document["body"] if document else "Document not found"
     finally:
         client.close()
 
 
-tools = [get_information_for_question_answering, get_page_content_for_summarization]
+tools = [
+    get_information_for_question_answering,
+    get_page_content_for_summarization,
+]
