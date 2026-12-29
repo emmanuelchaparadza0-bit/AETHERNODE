@@ -1,10 +1,9 @@
-"""Lesson 4: configure the LLM to select MongoDB documentation tools.
+"""Lesson 4: give the LLM access to MongoDB documentation tools.
 
-This module creates a prompt-to-model chain. Tool calls are generated,
-but are not executed until a later agent workflow handles them.
+The model proposes structured tool calls; this chain does not execute them.
 """
-
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.messages import HumanMessage
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_openai import ChatOpenAI
 
 import key_param
@@ -12,36 +11,33 @@ from tools import tools
 
 
 def build_tool_selection_chain():
-    """Build a reusable chain with tool names in the prompt."""
+    """Create the official lesson's prompt + tool-bound LLM pipeline."""
     llm = ChatOpenAI(
-        api_key=key_param.openai_api_key,
+        openai_api_key=key_param.openai_api_key,
         temperature=0,
         model="gpt-4o",
     )
-
     prompt = ChatPromptTemplate.from_messages(
         [
             (
                 "system",
-                "You help users with MongoDB documentation. "
-                "Available tools: {tool_names}. "
-                "Use the question-answering tool for general MongoDB questions "
-                "and the page-content tool when asked to summarize a specific "
-                "documentation page by its title. "
-                "Choose the most appropriate tool and provide its required arguments.",
+                "You are a helpful AI assistant."
+                " You are provided with tools to answer questions and summarize technical documentation related to MongoDB."
+                " Think step-by-step and use these tools to get the information required to answer the user query."
+                " Do not re-run tools unless absolutely necessary."
+                " If you are not able to get enough information using the tools, reply with I DON'T KNOW."
+                " You have access to the following tools: {tool_names}.",
             ),
-            ("human", "{input}"),
+            MessagesPlaceholder(variable_name="messages"),
         ]
     )
-
-    tool_names = ", ".join(tool.name for tool in tools)
-    prompt = prompt.partial(tool_names=tool_names)
+    prompt = prompt.partial(tool_names=", ".join(tool.name for tool in tools))
     llm_with_tools = llm.bind_tools(tools)
     return prompt | llm_with_tools
 
 
 def inspect_tool_choice(query: str):
-    """Test tool selection; this does not execute a MongoDB tool."""
+    """Return proposed tool calls for a test question (without executing them)."""
     chain = build_tool_selection_chain()
-    response = chain.invoke({"input": query})
+    response = chain.invoke({"messages": [HumanMessage(content=query)]})
     return response.tool_calls
